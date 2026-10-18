@@ -42,9 +42,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // Global state for attendance data
     const subjectsData = [];
 
+    // Restore saved target percentage preference
+    const savedTarget = localStorage.getItem('bunkable_target_pct');
+    if (savedTarget && targetInput) {
+        targetInput.value = savedTarget;
+    }
+
     // Event Listeners
     loginForm.addEventListener('submit', handleLogin);
-    targetInput.addEventListener('input', updateDashboard);
+    if (targetInput) {
+        targetInput.addEventListener('input', () => {
+            if (targetInput.value) {
+                localStorage.setItem('bunkable_target_pct', targetInput.value);
+            }
+            updateDashboard();
+        });
+    }
     logoutBtn.addEventListener('click', handleLogout);
 
     // --- Multi-Page Navigation Logic (Sidebar) ---

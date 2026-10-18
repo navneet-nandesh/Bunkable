@@ -103,19 +103,6 @@
                     </button>
                 </div>
 
-                <div class="sidebar-group">
-                    <span class="sidebar-group-label">Settings</span>
-                    <div class="sidebar-target-control">
-                        <label for="target-attendance" class="sidebar-target-label">
-                            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11Zm0-9a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0 5.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>
-                            Target %
-                        </label>
-                        <div class="sidebar-target-input-wrap">
-                            <input type="number" id="target-attendance" value="75" min="50" max="100">
-                            <span class="sidebar-target-pct">%</span>
-                        </div>
-                    </div>
-                </div>
             </nav>
 
             <div class="sidebar-footer">
@@ -219,8 +206,20 @@
 
                     <div class="panel">
                         <div class="panel-header">
-                            <h3 class="panel-title">Subjects Breakdown</h3>
-                            <span class="panel-badge">All Courses</span>
+                            <div class="panel-header-left">
+                                <h3 class="panel-title">Subjects Breakdown</h3>
+                                <span class="panel-badge">All Courses</span>
+                            </div>
+                            <div class="attendance-target-control" title="Set minimum attendance target">
+                                <label for="target-attendance" class="attendance-target-label">
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11Zm0-9a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0 5.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>
+                                    <span>Target</span>
+                                </label>
+                                <div class="attendance-target-input-wrap">
+                                    <input type="number" id="target-attendance" value="75" min="50" max="100" step="1">
+                                    <span class="attendance-target-pct">%</span>
+                                </div>
+                            </div>
                         </div>
                         <div class="subjects-grid" id="subjects-grid">
                             <!-- Subject cards will be injected here via JS -->
