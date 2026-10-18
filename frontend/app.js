@@ -75,6 +75,15 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        // Sync Mobile Bottom Nav Items
+        document.querySelectorAll('.bottom-nav-item[data-page]').forEach(item => {
+            if (item.dataset.page === pageName) {
+                item.classList.add('active');
+            } else {
+                item.classList.remove('active');
+            }
+        });
+
         // Update top header page title
         const titleEl = document.getElementById('topheader-page-title');
         if (titleEl && pageTitles[pageName]) {
@@ -101,24 +110,43 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Mobile menu toggle
+    // Attach click events for Mobile Bottom Nav items
+    document.querySelectorAll('.bottom-nav-item[data-page]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const pageName = e.currentTarget.dataset.page;
+            if (pageName) {
+                switchPage(pageName);
+            }
+        });
+    });
+
+    // Mobile menu toggle & drawer
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
     const mobileSidebarOverlay = document.getElementById('mobile-sidebar-overlay');
     const dashSidebar = document.getElementById('dash-sidebar');
+    const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
+    const bnavMoreBtn = document.getElementById('bnav-btn-more');
+    const mobileUserChip = document.getElementById('mobile-user-chip');
 
-    if (mobileMenuBtn) {
-        mobileMenuBtn.addEventListener('click', () => {
-            dashSidebar.classList.toggle('open');
-            mobileSidebarOverlay.classList.toggle('hidden');
-        });
+    function toggleMobileSidebar() {
+        if (!dashSidebar) return;
+        const isOpen = dashSidebar.classList.contains('open');
+        dashSidebar.classList.toggle('open', !isOpen);
+        if (mobileSidebarOverlay) {
+            mobileSidebarOverlay.classList.toggle('hidden', isOpen);
+        }
     }
 
-    if (mobileSidebarOverlay) {
-        mobileSidebarOverlay.addEventListener('click', () => {
-            dashSidebar.classList.remove('open');
-            mobileSidebarOverlay.classList.add('hidden');
-        });
+    function closeMobileSidebar() {
+        if (dashSidebar) dashSidebar.classList.remove('open');
+        if (mobileSidebarOverlay) mobileSidebarOverlay.classList.add('hidden');
     }
+
+    if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', toggleMobileSidebar);
+    if (bnavMoreBtn) bnavMoreBtn.addEventListener('click', toggleMobileSidebar);
+    if (mobileUserChip) mobileUserChip.addEventListener('click', toggleMobileSidebar);
+    if (sidebarCloseBtn) sidebarCloseBtn.addEventListener('click', closeMobileSidebar);
+    if (mobileSidebarOverlay) mobileSidebarOverlay.addEventListener('click', closeMobileSidebar);
 
     // Auto-login logic
     const savedUser = localStorage.getItem('bunkable_user');
@@ -173,8 +201,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 subjectsData.push(...result.data);
                 const sidebarBadge = document.getElementById('sidebar-badge-attendance');
                 if (sidebarBadge) sidebarBadge.innerText = subjectsData.length;
+                const bottomBadge = document.getElementById('bottom-badge-attendance');
+                if (bottomBadge) {
+                    bottomBadge.innerText = subjectsData.length;
+                    bottomBadge.style.display = 'inline-flex';
+                }
                 if (result.name) {
                     document.getElementById('user-name').innerText = result.name;
+                    const mobileName = document.getElementById('mobile-user-name');
+                    if (mobileName) {
+                        const firstName = result.name.split(' ')[0] || result.name;
+                        mobileName.innerText = firstName;
+                    }
                 }
                 
                 // Store user, batch, and class info
@@ -288,6 +326,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (classBadge) classBadge.style.display = 'none';
         const ttClassPill = document.getElementById('timetable-class-pill');
         if (ttClassPill) ttClassPill.style.display = 'none';
+        const mobileName = document.getElementById('mobile-user-name');
+        if (mobileName) mobileName.innerText = '👤';
+        const bottomBadge = document.getElementById('bottom-badge-attendance');
+        if (bottomBadge) bottomBadge.style.display = 'none';
 
         if (offlineBackupBanner) offlineBackupBanner.classList.add('hidden');
         switchPage('attendance');
