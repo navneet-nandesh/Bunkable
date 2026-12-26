@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bunkable-v30'; // Add retry and better error reporting for AI extraction connection errors
+const CACHE_NAME = 'bunkable-v31'; // Handle empty/dash portal counts, keep unmatched AI subjects, and allow adding custom subjects
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

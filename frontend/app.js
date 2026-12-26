@@ -452,6 +452,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.currentClassId = null;
         window.currentClassName = null;
         window.currentTimetable = null;
+        window.customSubjects = [];
 
         const classBadge = document.getElementById('topheader-class-badge');
         if (classBadge) classBadge.style.display = 'none';
@@ -830,6 +831,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span style="font-size: 0.75rem; color: var(--text-muted);">If ${countToday > 1 ? '1 ' : ''}skipped: <span style="color:${newColor}; font-weight:600;">${newPerc.toFixed(1)}%</span></span>
                     ${extraSkipHtml}
                 </div>`;
+            } else {
+                percText = `<span style="font-size: 0.75rem; color: var(--text-dim);">Not on portal yet</span>`;
             }
             html += `<div class="period-item">
                 <div style="display:flex; align-items:center; gap: 15px;">
@@ -910,6 +913,66 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function normalizeSubjectText(str) {
+        return String(str || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function stripCourseCode(str) {
+        return normalizeSubjectText(str).replace(/^[a-z]{3,}\d{2,}[a-z]?\s+/i, '').trim();
+    }
+
+    function getAllBuilderSubjects(extraTimetable = null) {
+        const seen = new Set();
+        const list = [];
+        const add = (name) => {
+            const cleaned = String(name || '').replace(/\s+/g, ' ').trim();
+            if (!cleaned || cleaned.toUpperCase() === 'FREE') return;
+            const key = cleaned.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            list.push(cleaned);
+        };
+
+        subjectsData.forEach(s => add(s.name));
+        (window.customSubjects || []).forEach(add);
+
+        const sourceTT = extraTimetable || window.currentTimetable || {};
+        ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].forEach(day => {
+            if (Array.isArray(sourceTT[day])) {
+                sourceTT[day].forEach(add);
+            }
+        });
+        return list;
+    }
+
+    function findMatchingSubjectOption(rawVal, optionValues) {
+        const norm = normalizeSubjectText(rawVal);
+        if (!norm || norm === 'free') return 'FREE';
+
+        // 1. Exact match (case-insensitive, normalized spaces)
+        const exact = optionValues.find(v => normalizeSubjectText(v) === norm);
+        if (exact) return exact;
+
+        // 2. Match ignoring leading course code (e.g. "GAMAT401 ")
+        const rawNoCode = stripCourseCode(rawVal);
+        const byTitle = optionValues.find(v => v !== 'FREE' && stripCourseCode(v) === rawNoCode);
+        if (byTitle) return byTitle;
+
+        // 3. Keep the AI/custom subject name as-is instead of dropping it to FREE
+        return String(rawVal).replace(/\s+/g, ' ').trim();
+    }
+
+    function addOptionIfMissing(select, val) {
+        if (!val || val === 'FREE') return;
+        const exists = Array.from(select.options).some(opt => opt.value === val);
+        if (!exists) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = val;
+            select.appendChild(opt);
+        }
+    }
+
     function openTimetableBuilder() {
         const modal = document.getElementById('timetable-modal');
         if (!modal) return;
@@ -922,6 +985,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const tt = window.currentTimetable || {};
+        const allSubjects = getAllBuilderSubjects(tt);
 
         let html = '';
         days.forEach(day => {
@@ -932,14 +996,39 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 html += `<select class="builder-select" data-day="${day}" data-period="${i}">
                     <option value="FREE" ${selectedVal === 'FREE' ? 'selected' : ''}>-- Free Period --</option>`;
-                subjectsData.forEach(s => {
-                    html += `<option value="${escapeHtml(s.name)}" ${selectedVal === s.name ? 'selected' : ''}>${escapeHtml(s.name)}</option>`;
+                allSubjects.forEach(name => {
+                    html += `<option value="${escapeHtml(name)}" ${selectedVal === name ? 'selected' : ''}>${escapeHtml(name)}</option>`;
                 });
                 html += `</select>`;
             }
         });
         builder.innerHTML = html;
         modal.classList.remove('hidden');
+    }
+
+    const addCustomSubjectBtn = document.getElementById('add-custom-subject-btn');
+    const customSubjectInput = document.getElementById('custom-subject-input');
+    function handleAddCustomSubject() {
+        if (!customSubjectInput) return;
+        const name = customSubjectInput.value.replace(/\s+/g, ' ').trim();
+        if (!name || name.toUpperCase() === 'FREE') return;
+        window.customSubjects = window.customSubjects || [];
+        if (!window.customSubjects.some(s => s.toLowerCase() === name.toLowerCase())) {
+            window.customSubjects.push(name);
+        }
+        document.querySelectorAll('.builder-select').forEach(select => addOptionIfMissing(select, name));
+        customSubjectInput.value = '';
+    }
+    if (addCustomSubjectBtn) {
+        addCustomSubjectBtn.addEventListener('click', handleAddCustomSubject);
+    }
+    if (customSubjectInput) {
+        customSubjectInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddCustomSubject();
+            }
+        });
     }
 
     // Wire up "Edit Labs / Classes" triggers in timetable panels
@@ -1062,18 +1151,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (data && data.success && data.timetable) {
                     openTimetableBuilder(); // Make sure builder is open
-                    // Auto-fill the select boxes
+                    // Auto-fill the select boxes (keeping unmatched real subjects instead of dropping to FREE)
                     const tt = data.timetable;
-                    document.querySelectorAll('.builder-select').forEach(select => {
+                    const knownOptions = getAllBuilderSubjects(tt);
+                    const allSelects = document.querySelectorAll('.builder-select');
+                    allSelects.forEach(select => {
+                        knownOptions.forEach(name => addOptionIfMissing(select, name));
+                    });
+                    allSelects.forEach(select => {
                         const day = select.dataset.day;
                         const period = select.dataset.period;
                         if (tt[day] && tt[day][period]) {
-                            const val = tt[day][period];
-                            if (Array.from(select.options).some(opt => opt.value === val)) {
-                                select.value = val;
-                            } else {
-                                select.value = 'FREE';
+                            const matched = findMatchingSubjectOption(tt[day][period], Array.from(select.options).map(opt => opt.value));
+                            if (matched !== 'FREE') {
+                                addOptionIfMissing(select, matched);
+                                if (!subjectsData.some(s => normalizeSubjectText(s.name) === normalizeSubjectText(matched))) {
+                                    window.customSubjects = window.customSubjects || [];
+                                    if (!window.customSubjects.some(s => normalizeSubjectText(s) === normalizeSubjectText(matched))) {
+                                        window.customSubjects.push(matched);
+                                    }
+                                    allSelects.forEach(s => addOptionIfMissing(s, matched));
+                                }
                             }
+                            select.value = matched;
                         }
                     });
                     alert('✨ Timetable successfully imported by AI! Please verify the entries and click "Publish to Class" or "Save (Just me)".');

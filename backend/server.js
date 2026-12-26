@@ -181,20 +181,38 @@ async function scrapePortal(username, password) {
     const reportRes = await client.post(`https://intranet.fisat.ac.in/index.php/ecampus/attendancereport/${bid}`, reportPayload.toString());
     const $report = cheerio.load(reportRes.data);
     
+    const parseCount = (raw) => {
+        const cleaned = String(raw || '').trim();
+        if (cleaned === '' || cleaned === '-' || cleaned === '--' || /^n\/?a$/i.test(cleaned)) {
+            return 0;
+        }
+        const n = parseInt(cleaned, 10);
+        return isNaN(n) ? null : n;
+    };
+
     const subjects = [];
+    const skippedRows = [];
     $report('table tr').each((i, row) => {
         const cols = $report(row).find('td');
         if (cols.length >= 3) {
-            const subjectName = $report(cols[0]).text().trim();
-            const total = parseInt($report(cols[1]).text().trim(), 10);
-            const attended = parseInt($report(cols[2]).text().trim(), 10);
-            
+            const subjectName = $report(cols[0]).text().replace(/\s+/g, ' ').trim();
+            const rawTotal = $report(cols[1]).text().trim();
+            const rawAttended = $report(cols[2]).text().trim();
+            const total = parseCount(rawTotal);
+            const attended = parseCount(rawAttended);
+
+            const isDateRow = /^\d{4}-\d{2}-\d{2}$/.test(subjectName);
+            const isTotalRow = /^total\b/i.test(subjectName);
             const hasLetters = /[a-zA-Z]/.test(subjectName);
-            if (total >= 0 && attended >= 0 && !isNaN(total) && !isNaN(attended) && subjectName.length > 2 && !subjectName.toLowerCase().includes('total') && hasLetters) {
+
+            if (total !== null && attended !== null && total >= 0 && attended >= 0 && subjectName.length > 2 && !isDateRow && !isTotalRow && hasLetters) {
                 subjects.push({ name: subjectName, attended, total });
+            } else if (subjectName && !isDateRow && !isTotalRow && hasLetters) {
+                skippedRows.push({ subjectName, rawTotal, rawAttended });
             }
         }
     });
+    console.log(`[Scrape] ${classId}: extracted ${subjects.length} subjects`, skippedRows.length ? { skippedRows } : '');
 
     return { subjects, studentName, bid, classId, className };
 }
@@ -451,12 +469,14 @@ app.post('/api/timetables/extract', async (req, res) => {
     ].filter(Boolean))];
     
     const prompt = `You are an AI that extracts college timetables from images.
-Here is the strict list of valid subject names for this student's semester:
+Here is the list of known subject names for this student's semester (some subjects may be missing from this list if classes haven't started yet):
 ${subjects.map(s => `- ${s}`).join('\n')}
 
-Extract the daily schedule for Monday to Friday (up to 8 periods per day). 
-Match the text in the image to the closest matching subject name from the valid list above.
-If a period is a break, lunch, free, seminar, lab, or empty, output "FREE".
+Extract the daily schedule for Monday to Friday (up to 8 periods per day).
+For each period:
+1. If it matches a subject in the list above (including common abbreviations like MATHS/MAT, ETHICS/PE, OS, DBMS, COA, etc.), output the EXACT subject name from the list above.
+2. If it is clearly a real class/subject NOT in the list above (for example Maths, Ethics, etc.), output its clean name as written in the image instead of "FREE".
+3. Only output "FREE" for breaks, lunch, free periods, empty cells, mentoring/library/remedial, or non-class slots.
 Return ONLY raw JSON matching this exact structure:
 {
   "monday": ["Subject Name", "FREE", ...],
