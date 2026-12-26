@@ -482,10 +482,14 @@ Do NOT include markdown formatting like \`\`\`json. Return only the raw JSON obj
     };
 
     const errors = [];
+    const deadline = Date.now() + 28000; // Always respond before proxy connection timeout
     for (const model of models) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs < 3000) break;
+        const perModelTimeout = Math.min(12000, remainingMs);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`;
         try {
-            const response = await axios.post(url, payload, { timeout: 20000 });
+            const response = await axios.post(url, payload, { timeout: perModelTimeout });
             let text = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
             const jsonMatch = text.match(/\{[\s\S]*\}/);

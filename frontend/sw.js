@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bunkable-v29'; // Include subjects with 0 conducted classes and prevent NaN% display
+const CACHE_NAME = 'bunkable-v30'; // Add retry and better error reporting for AI extraction connection errors
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

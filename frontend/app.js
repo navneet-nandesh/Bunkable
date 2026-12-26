@@ -983,7 +983,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const ctx = canvas.getContext('2d');
                     if (!ctx) return resolve(rawDataUrl);
                     ctx.drawImage(img, 0, 0, width, height);
-                    resolve(canvas.toDataURL('image/jpeg', quality));
+                    try {
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    } catch (err) {
+                        resolve(rawDataUrl);
+                    }
                 };
                 img.src = rawDataUrl;
             };
@@ -1001,27 +1005,62 @@ document.addEventListener('DOMContentLoaded', () => {
                 .map(id => document.getElementById(id))
                 .filter(Boolean);
             const originalLabels = buttons.map(b => b.innerText);
-            buttons.forEach(b => {
-                b.innerText = '✨ AI is reading image...';
+            const setButtonsText = (text) => buttons.forEach(b => {
+                b.innerText = text;
                 b.disabled = true;
             });
+            setButtonsText('✨ AI is reading image...');
 
             const BACKEND_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
                 ? 'http://localhost:3000' : 'https://bunkable-3.onrender.com';
 
             try {
                 const imageBase64 = await compressImageForAI(file);
-                const res = await fetch(`${BACKEND_URL}/api/timetables/extract`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        imageBase64,
-                        subjects: subjectsData.map(s => s.name)
-                    })
+                const bodyStr = JSON.stringify({
+                    imageBase64,
+                    subjects: subjectsData.map(s => s.name)
                 });
-                
-                const data = await res.json();
-                if (data.success && data.timetable) {
+
+                let res = null;
+                let data = null;
+                let lastErrMsg = '';
+                const maxAttempts = 2;
+
+                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                    try {
+                        if (attempt > 1) {
+                            setButtonsText('✨ Server waking up, retrying...');
+                            await new Promise(r => setTimeout(r, 2500));
+                        }
+                        res = await fetch(`${BACKEND_URL}/api/timetables/extract`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: bodyStr
+                        });
+
+                        const rawText = await res.text();
+                        try {
+                            data = JSON.parse(rawText);
+                        } catch (parseErr) {
+                            data = null;
+                            lastErrMsg = `Server returned non-JSON response (HTTP ${res.status})`;
+                            // Retry once on Render cold-start / redeploy gateway errors
+                            if ([502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+                                continue;
+                            }
+                            throw new Error(`Server is waking up or redeploying (HTTP ${res.status}). Please try again in a moment.`);
+                        }
+                        break;
+                    } catch (attemptErr) {
+                        lastErrMsg = attemptErr.message || 'Network error';
+                        if (attempt < maxAttempts && !data) {
+                            continue;
+                        }
+                        throw attemptErr;
+                    }
+                }
+
+                if (data && data.success && data.timetable) {
                     openTimetableBuilder(); // Make sure builder is open
                     // Auto-fill the select boxes
                     const tt = data.timetable;
@@ -1039,13 +1078,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                     alert('✨ Timetable successfully imported by AI! Please verify the entries and click "Publish to Class" or "Save (Just me)".');
                 } else {
-                    const attemptedInfo = Array.isArray(data.attempted) && data.attempted.length
+                    const attemptedInfo = data && Array.isArray(data.attempted) && data.attempted.length
                         ? '\n\nAttempted: ' + data.attempted.join(', ')
                         : '';
-                    alert('AI Error: ' + (data.error || 'Failed to parse image.') + '\n\nDetails: ' + JSON.stringify(data.details || '') + attemptedInfo);
+                    alert('AI Error: ' + ((data && data.error) || lastErrMsg || 'Failed to parse image.') + '\n\nDetails: ' + JSON.stringify((data && data.details) || '') + attemptedInfo);
                 }
             } catch (err) {
-                alert('Connection error during AI extraction.');
+                alert('Connection error during AI extraction.\n\nDetails: ' + (err && err.message ? err.message : 'Unable to reach backend server.'));
             } finally {
                 buttons.forEach((b, i) => {
                     b.innerText = originalLabels[i];
