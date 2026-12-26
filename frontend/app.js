@@ -29,14 +29,128 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('logout-btn');
     const loginError = document.getElementById('login-error');
     const rememberMeCheckbox = document.getElementById('remember-me');
-    const storeBackupCheckbox = document.getElementById('store-backup');
+    const dashboardBackupToggle = document.getElementById('dashboard-backup-toggle');
+    const settingsBackupBadge = document.getElementById('settings-backup-badge');
+    const settingsBackupLastSynced = document.getElementById('settings-backup-last-synced');
+    const settingsBackupStatus = document.getElementById('settings-backup-status');
     const offlineBackupBanner = document.getElementById('offline-backup-banner');
     const backupTimestampEl = document.getElementById('backup-timestamp');
 
-    // Restore cloud backup opt-in preference
-    const savedBackupOptin = localStorage.getItem('bunkable_backup_optin');
-    if (savedBackupOptin !== null && storeBackupCheckbox) {
-        storeBackupCheckbox.checked = savedBackupOptin === 'true';
+    // Kept strictly in memory for the current logged-in session (cleared on logout)
+    let currentSessionPassword = null;
+
+    function formatBackupTime(isoString) {
+        if (!isoString) return '';
+        try {
+            const d = new Date(isoString);
+            return d.toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+                hour12: true
+            });
+        } catch (e) {
+            return isoString;
+        }
+    }
+
+    function updateBackupSettingsUI(enabled, lastUpdated = null) {
+        if (dashboardBackupToggle) dashboardBackupToggle.checked = Boolean(enabled);
+        if (settingsBackupBadge) {
+            settingsBackupBadge.textContent = enabled ? 'Auto-Sync On' : 'Off';
+            settingsBackupBadge.classList.toggle('is-enabled', Boolean(enabled));
+        }
+        if (settingsBackupLastSynced) {
+            settingsBackupLastSynced.textContent = enabled && lastUpdated
+                ? `Last synced: ${formatBackupTime(lastUpdated)}`
+                : (enabled ? 'Enabled — syncs every 4 hours.' : '');
+        }
+    }
+
+    function showBackupStatusMsg(message, isError = false) {
+        if (!settingsBackupStatus) return;
+        settingsBackupStatus.textContent = message;
+        settingsBackupStatus.classList.remove('hidden', 'is-error', 'is-success');
+        settingsBackupStatus.classList.add(isError ? 'is-error' : 'is-success');
+    }
+
+    async function refreshBackupStatusFromServer() {
+        const localEnabled = localStorage.getItem('bunkable_backup_optin') === 'true';
+        updateBackupSettingsUI(localEnabled);
+
+        if (!window.currentUsername || !currentSessionPassword) return;
+        const BACKEND_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+            ? 'http://localhost:3000'
+            : 'https://bunkable-3.onrender.com';
+
+        try {
+            const res = await fetch(`${BACKEND_URL}/api/backup/status`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    username: window.currentUsername,
+                    password: currentSessionPassword
+                })
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                localStorage.setItem('bunkable_backup_optin', data.enabled ? 'true' : 'false');
+                updateBackupSettingsUI(data.enabled, data.lastUpdated);
+            }
+        } catch (err) {
+            // Keep cached UI state if server check fails
+        }
+    }
+
+    if (dashboardBackupToggle) {
+        dashboardBackupToggle.addEventListener('change', async () => {
+            if (!window.currentUsername || !currentSessionPassword) {
+                dashboardBackupToggle.checked = !dashboardBackupToggle.checked;
+                showBackupStatusMsg('Please sign in again to update cloud backup settings.', true);
+                return;
+            }
+
+            const targetEnabled = dashboardBackupToggle.checked;
+            dashboardBackupToggle.disabled = true;
+            showBackupStatusMsg(targetEnabled ? 'Verifying & enabling cloud backup...' : 'Removing cloud backup...');
+
+            const BACKEND_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+                ? 'http://localhost:3000'
+                : 'https://bunkable-3.onrender.com';
+
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/backup/preference`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: window.currentUsername,
+                        password: currentSessionPassword,
+                        enabled: targetEnabled
+                    })
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    localStorage.setItem('bunkable_backup_optin', data.enabled ? 'true' : 'false');
+                    updateBackupSettingsUI(data.enabled, data.lastUpdated);
+                    showBackupStatusMsg(
+                        data.enabled
+                            ? 'Cloud Backup enabled! Your attendance is saved and will auto-sync every 4 hours.'
+                            : 'Cloud Backup disabled and your saved backup was removed.'
+                    );
+                } else {
+                    dashboardBackupToggle.checked = !targetEnabled;
+                    updateBackupSettingsUI(!targetEnabled);
+                    showBackupStatusMsg(data.error || 'Could not update cloud backup preference.', true);
+                }
+            } catch (err) {
+                dashboardBackupToggle.checked = !targetEnabled;
+                updateBackupSettingsUI(!targetEnabled);
+                showBackupStatusMsg('Could not reach the server. Please try again.', true);
+            } finally {
+                dashboardBackupToggle.disabled = false;
+            }
+        });
     }
 
     // Global state for attendance data
@@ -64,7 +178,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const pageTitles = {
         attendance: 'Attendance Overview',
         timetable: 'Class Timetable',
-        planner: 'Bunk Planner & Simulator'
+        planner: 'Bunk Planner & Simulator',
+        settings: 'Settings'
     };
 
     function switchPage(pageName) {
@@ -108,6 +223,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const overlay = document.getElementById('mobile-sidebar-overlay');
         if (sidebar) sidebar.classList.remove('open');
         if (overlay) overlay.classList.add('hidden');
+
+        // Refresh cloud backup status when opening Settings
+        if (pageName === 'settings') {
+            if (settingsBackupStatus) settingsBackupStatus.classList.add('hidden');
+            refreshBackupStatusFromServer();
+        }
 
         // Scroll gracefully to top of page content
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -186,7 +307,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         const username = document.getElementById('student-id').value;
         const password = document.getElementById('password').value;
-        const storeBackup = storeBackupCheckbox ? storeBackupCheckbox.checked : true;
+        const storeBackup = localStorage.getItem('bunkable_backup_optin') === 'true';
 
         try {
             // Use local backend for development, or your live Render URL for production!
@@ -230,6 +351,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 // Store user, batch, and class info
                 window.currentUsername = username;
+                currentSessionPassword = password;
                 window.currentBatchId = result.bid || '0';
                 window.currentClassId = result.classId || result.bid || 'default';
                 window.currentClassName = result.className || result.classId || '';
@@ -264,11 +386,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     localStorage.removeItem('bunkable_user');
                     localStorage.removeItem('bunkable_pass');
-                }
-
-                // Persist Cloud Backup preference
-                if (storeBackupCheckbox) {
-                    localStorage.setItem('bunkable_backup_optin', storeBackupCheckbox.checked);
                 }
 
                 // Handle Downtime Backup vs Live status
@@ -331,6 +448,7 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.removeItem('bunkable_user');
         localStorage.removeItem('bunkable_pass');
         window.currentUsername = null;
+        currentSessionPassword = null;
         window.currentClassId = null;
         window.currentClassName = null;
         window.currentTimetable = null;

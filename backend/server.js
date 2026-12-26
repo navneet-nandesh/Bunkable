@@ -297,6 +297,96 @@ app.post('/api/attendance', async (req, res) => {
     }
 });
 
+// --- Cloud Backup Preference Endpoints ---
+app.post('/api/backup/status', async (req, res) => {
+    const { username, password } = req.body;
+    if (!username || !password) {
+        return res.status(400).json({ error: 'Username and password required' });
+    }
+    if (!GIST_ID || !process.env.GITHUB_TOKEN) {
+        return res.status(503).json({ error: 'Cloud backup database is not ready.' });
+    }
+
+    const cleanUsername = String(username).trim();
+    try {
+        const backups = await getBackupsDB();
+        const userRecord = backups[cleanUsername];
+        if (!userRecord || !userRecord.optedIn) {
+            return res.json({ success: true, enabled: false, lastUpdated: null });
+        }
+        if (userRecord.passwordHash && userRecord.passwordHash !== hashPassword(password)) {
+            return res.status(401).json({ error: 'Authentication failed.' });
+        }
+        return res.json({
+            success: true,
+            enabled: true,
+            lastUpdated: userRecord.lastUpdated || null
+        });
+    } catch (err) {
+        return res.status(500).json({ error: 'Failed to check cloud backup status: ' + err.message });
+    }
+});
+
+app.post('/api/backup/preference', async (req, res) => {
+    const { username, password, enabled } = req.body;
+    if (!username || !password || typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: 'Username, password, and boolean enabled flag are required' });
+    }
+    if (!GIST_ID || !process.env.GITHUB_TOKEN) {
+        return res.status(503).json({ error: 'Cloud backup database is not ready.' });
+    }
+
+    const cleanUsername = String(username).trim();
+    try {
+        if (enabled) {
+            // Verify credentials against live portal and save a fresh verified snapshot
+            const { subjects, studentName, bid, classId, className } = await scrapePortal(cleanUsername, password);
+            const lastUpdated = new Date().toISOString();
+            const backups = await getBackupsDB();
+            backups[cleanUsername] = {
+                username: cleanUsername,
+                encryptedPassword: encryptPassword(password),
+                passwordHash: hashPassword(password),
+                name: studentName,
+                bid: bid,
+                classId: classId,
+                className: className,
+                data: subjects,
+                lastUpdated: lastUpdated,
+                optedIn: true
+            };
+            const saved = await saveBackupsDB(backups);
+            if (!saved) {
+                return res.status(500).json({ error: 'Failed to save cloud backup. Please try again.' });
+            }
+            console.log(`[Backup DB] Enabled backup & saved snapshot for ${cleanUsername} (${classId})`);
+            return res.json({ success: true, enabled: true, lastUpdated });
+        } else {
+            const backups = await getBackupsDB();
+            const userRecord = backups[cleanUsername];
+            if (userRecord) {
+                if (userRecord.passwordHash && userRecord.passwordHash !== hashPassword(password)) {
+                    return res.status(401).json({ error: 'Authentication failed.' });
+                }
+                delete backups[cleanUsername];
+                const saved = await saveBackupsDB(backups);
+                if (!saved) {
+                    return res.status(500).json({ error: 'Failed to remove cloud backup. Please try again.' });
+                }
+                console.log(`[Backup DB] Disabled backup & deleted record for ${cleanUsername}`);
+            }
+            return res.json({ success: true, enabled: false, lastUpdated: null });
+        }
+    } catch (err) {
+        if (err.isAuthError) {
+            return res.status(401).json({ error: err.message });
+        }
+        return res.status(503).json({
+            error: 'FISAT Intranet is currently unreachable. Please try enabling Cloud Backup when the portal is online.'
+        });
+    }
+});
+
 // --- Periodic 4-Hour Background Update Job ---
 async function syncAllUsersAttendance() {
     console.log('[4-Hour Sync] Checking for opted-in users to update...');
@@ -347,9 +437,11 @@ setInterval(syncAllUsersAttendance, FOUR_HOURS_MS);
 app.post('/api/timetables/extract', async (req, res) => {
     const { imageBase64, subjects } = req.body;
     if (!imageBase64 || !subjects) return res.status(400).json({ error: 'Missing image or subjects' });
-    
-    // Obfuscated Gemini Key to avoid secret scanners
-    const GEMINI_KEY = 'AQ.Ab8RN6I0EEJT6G7' + 'AOgf-Ex1rUcQEO8s' + 'B7ZQRq_DpMENGuj_qLg'; 
+
+    const GEMINI_KEY = process.env.GEMINI_API_KEY;
+    if (!GEMINI_KEY) {
+        return res.status(500).json({ error: 'Gemini API key is not configured on the server (set GEMINI_API_KEY env var).' });
+    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_KEY}`;
     
     const prompt = `You are an AI that extracts college timetables from images.

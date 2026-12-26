@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bunkable-v26'; // Applied Bricolage Grotesque font to titles, headers, and wordmark
+const CACHE_NAME = 'bunkable-v27'; // Moved Cloud Backup & Sync option from login page to dashboard Settings
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
