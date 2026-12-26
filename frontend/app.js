@@ -950,67 +950,98 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function compressImageForAI(file, maxDimension = 1600, quality = 0.85) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Failed to read image file.'));
+            reader.onload = () => {
+                const rawDataUrl = reader.result;
+                const img = new Image();
+                img.onerror = () => resolve(rawDataUrl); // Fallback to original if canvas decode fails
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width <= maxDimension && height <= maxDimension && file.size <= 700 * 1024) {
+                        return resolve(rawDataUrl);
+                    }
+                    const scale = Math.min(1, maxDimension / Math.max(width, height));
+                    width = Math.round(width * scale);
+                    height = Math.round(height * scale);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return resolve(rawDataUrl);
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                };
+                img.src = rawDataUrl;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
     const aiFileInput = document.getElementById('ai-timetable-upload');
     if (aiFileInput) {
         aiFileInput.addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
 
-            const btn = document.getElementById('ai-upload-btn');
-            const originalText = btn ? btn.innerText : 'Upload Timetable Photo';
-            if (btn) {
-                btn.innerText = '✨ AI is reading image...';
-                btn.disabled = true;
-            }
+            const buttons = ['ai-upload-btn', 'empty-ai-upload-btn']
+                .map(id => document.getElementById(id))
+                .filter(Boolean);
+            const originalLabels = buttons.map(b => b.innerText);
+            buttons.forEach(b => {
+                b.innerText = '✨ AI is reading image...';
+                b.disabled = true;
+            });
 
-            const reader = new FileReader();
-            reader.onloadend = async () => {
-                const imageBase64 = reader.result;
-                const BACKEND_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
-                    ? 'http://localhost:3000' : 'https://bunkable-3.onrender.com';
+            const BACKEND_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
+                ? 'http://localhost:3000' : 'https://bunkable-3.onrender.com';
+
+            try {
+                const imageBase64 = await compressImageForAI(file);
+                const res = await fetch(`${BACKEND_URL}/api/timetables/extract`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        imageBase64,
+                        subjects: subjectsData.map(s => s.name)
+                    })
+                });
                 
-                try {
-                    const res = await fetch(`${BACKEND_URL}/api/timetables/extract`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            imageBase64,
-                            subjects: subjectsData.map(s => s.name)
-                        })
-                    });
-                    
-                    const data = await res.json();
-                    if (data.success && data.timetable) {
-                        openTimetableBuilder(); // Make sure builder is open
-                        // Auto-fill the select boxes
-                        const tt = data.timetable;
-                        document.querySelectorAll('.builder-select').forEach(select => {
-                            const day = select.dataset.day;
-                            const period = select.dataset.period;
-                            if (tt[day] && tt[day][period]) {
-                                const val = tt[day][period];
-                                if (Array.from(select.options).some(opt => opt.value === val)) {
-                                    select.value = val;
-                                } else {
-                                    select.value = 'FREE';
-                                }
+                const data = await res.json();
+                if (data.success && data.timetable) {
+                    openTimetableBuilder(); // Make sure builder is open
+                    // Auto-fill the select boxes
+                    const tt = data.timetable;
+                    document.querySelectorAll('.builder-select').forEach(select => {
+                        const day = select.dataset.day;
+                        const period = select.dataset.period;
+                        if (tt[day] && tt[day][period]) {
+                            const val = tt[day][period];
+                            if (Array.from(select.options).some(opt => opt.value === val)) {
+                                select.value = val;
+                            } else {
+                                select.value = 'FREE';
                             }
-                        });
-                        alert('✨ Timetable successfully imported by AI! Please verify the entries and click "Publish to Class" or "Save (Just me)".');
-                    } else {
-                        alert('AI Error: ' + (data.error || 'Failed to parse image.') + '\n\nDetails: ' + JSON.stringify(data.details || ''));
-                    }
-                } catch (err) {
-                    alert('Connection error during AI extraction.');
-                } finally {
-                    if (btn) {
-                        btn.innerText = originalText;
-                        btn.disabled = false;
-                    }
-                    e.target.value = ''; // reset file input
+                        }
+                    });
+                    alert('✨ Timetable successfully imported by AI! Please verify the entries and click "Publish to Class" or "Save (Just me)".');
+                } else {
+                    const attemptedInfo = Array.isArray(data.attempted) && data.attempted.length
+                        ? '\n\nAttempted: ' + data.attempted.join(', ')
+                        : '';
+                    alert('AI Error: ' + (data.error || 'Failed to parse image.') + '\n\nDetails: ' + JSON.stringify(data.details || '') + attemptedInfo);
                 }
-            };
-            reader.readAsDataURL(file);
+            } catch (err) {
+                alert('Connection error during AI extraction.');
+            } finally {
+                buttons.forEach((b, i) => {
+                    b.innerText = originalLabels[i];
+                    b.disabled = false;
+                });
+                e.target.value = ''; // reset file input
+            }
         });
     }
 

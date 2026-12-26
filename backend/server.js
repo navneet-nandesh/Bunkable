@@ -445,9 +445,9 @@ app.post('/api/timetables/extract', async (req, res) => {
 
     const models = [...new Set([
         process.env.GEMINI_MODEL,
-        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
         'gemini-3.6-flash',
-        'gemini-3.5-flash-lite'
+        'gemini-3.8-flash'
     ].filter(Boolean))];
     
     const prompt = `You are an AI that extracts college timetables from images.
@@ -481,27 +481,41 @@ Do NOT include markdown formatting like \`\`\`json. Return only the raw JSON obj
         generationConfig: { temperature: 0.1 }
     };
 
-    let lastError = null;
+    const errors = [];
     for (const model of models) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`;
         try {
-            const response = await axios.post(url, payload, { timeout: 30000 });
+            const response = await axios.post(url, payload, { timeout: 20000 });
             let text = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-            const extracted = JSON.parse(text);
+            const jsonMatch = text.match(/\{[\s\S]*\}/);
+            if (!jsonMatch) {
+                throw new Error('Model did not return valid JSON.');
+            }
+            const extracted = JSON.parse(jsonMatch[0]);
             return res.json({ success: true, timetable: extracted, model });
         } catch (e) {
-            lastError = e;
             const status = e?.response?.status;
-            console.error(`Gemini error (${model}, status ${status}):`, e?.response?.data || e.message);
-            // Fall back to the next model only on temporary overload, rate limit, or unavailable model
-            if (![404, 429, 500, 503].includes(status)) {
+            const detail = e?.response?.data || e.message;
+            errors.push({ model, status: status || e.code || 'ERROR', detail });
+            console.error(`Gemini error (${model}, status ${status || e.code}):`, detail);
+
+            const isTimeout = e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || /timeout/i.test(e.message || '');
+            const isTransientStatus = [404, 429, 500, 503, 504].includes(status);
+            const isNetworkOrParse = !e.response && !status;
+            // Stop immediately only on non-retryable auth/client errors (e.g. 400 invalid key, 401, 403)
+            if (!isTimeout && !isTransientStatus && !isNetworkOrParse) {
                 break;
             }
         }
     }
 
-    res.status(500).json({ error: 'AI extraction failed', details: lastError?.response?.data || lastError?.message });
+    const lastErr = errors[errors.length - 1];
+    res.status(500).json({
+        error: 'AI extraction failed',
+        details: lastErr?.detail || 'All Gemini models failed',
+        attempted: errors.map(err => `${err.model}: ${err.status}`)
+    });
 });
 
 app.get('/api/timetables/:id', async (req, res) => {

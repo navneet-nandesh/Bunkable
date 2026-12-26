@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bunkable-v27'; // Moved Cloud Backup & Sync option from login page to dashboard Settings
+const CACHE_NAME = 'bunkable-v28'; // Resize timetable photos before AI upload and show loading state on empty-state button
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
