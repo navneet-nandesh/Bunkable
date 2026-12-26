@@ -190,7 +190,7 @@ async function scrapePortal(username, password) {
             const attended = parseInt($report(cols[2]).text().trim(), 10);
             
             const hasLetters = /[a-zA-Z]/.test(subjectName);
-            if (total > 0 && !isNaN(total) && !isNaN(attended) && subjectName.length > 2 && !subjectName.toLowerCase().includes('total') && hasLetters) {
+            if (total >= 0 && attended >= 0 && !isNaN(total) && !isNaN(attended) && subjectName.length > 2 && !subjectName.toLowerCase().includes('total') && hasLetters) {
                 subjects.push({ name: subjectName, attended, total });
             }
         }

@@ -477,6 +477,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function calculateActionNeeded(attended, total, targetPercent) {
+        if (!total || total <= 0) {
+            return {
+                status: 'neutral',
+                text: 'No classes conducted yet'
+            };
+        }
         const target = targetPercent / 100;
         const currentRatio = attended / total;
 
@@ -521,14 +527,15 @@ document.addEventListener('DOMContentLoaded', () => {
             overallAttended += subject.attended;
             overallTotal += subject.total;
 
-            const percentage = ((subject.attended / subject.total) * 100).toFixed(1);
-            const color = getPercentageColor(percentage, targetPercent);
+            const hasClasses = subject.total > 0;
+            const percentage = hasClasses ? ((subject.attended / subject.total) * 100).toFixed(1) : null;
+            const color = hasClasses ? getPercentageColor(percentage, targetPercent) : 'var(--text-muted)';
             const action = calculateActionNeeded(subject.attended, subject.total, targetPercent);
             
             // Calculate SVG stroke offset
             const radius = 35;
             const circumference = 2 * Math.PI * radius;
-            const offset = circumference - (percentage / 100) * circumference;
+            const offset = hasClasses ? circumference - (percentage / 100) * circumference : circumference;
 
             const card = document.createElement('div');
             card.className = 'subject-card';
@@ -543,7 +550,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <circle class="progress" cx="40" cy="40" r="35" 
                                 style="stroke: ${color}; stroke-dashoffset: ${circumference}"></circle>
                         </svg>
-                        <div class="progress-text" style="color: ${color}">${percentage}%</div>
+                        <div class="progress-text" style="color: ${color}">${hasClasses ? `${percentage}%` : '—'}</div>
                     </div>
                     <div class="attendance-numbers">
                         <p>${subject.attended} <span style="color: var(--text-muted)">/ ${subject.total}</span></p>
@@ -566,9 +573,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         // Update overall stats
-        const overallPercentage = ((overallAttended / overallTotal) * 100).toFixed(1);
-        document.getElementById('overall-percentage').textContent = `${overallPercentage}%`;
-        document.getElementById('overall-percentage').style.color = getPercentageColor(overallPercentage, targetPercent);
+        const hasOverallClasses = overallTotal > 0;
+        const overallPercentage = hasOverallClasses ? ((overallAttended / overallTotal) * 100).toFixed(1) : null;
+        document.getElementById('overall-percentage').textContent = hasOverallClasses ? `${overallPercentage}%` : '—';
+        document.getElementById('overall-percentage').style.color = hasOverallClasses ? getPercentageColor(overallPercentage, targetPercent) : 'var(--text-muted)';
         document.getElementById('overall-total').textContent = overallTotal;
         document.getElementById('overall-attended').textContent = overallAttended;
 
@@ -582,6 +590,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
         } else if (status === 'warning') {
             return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
+        } else if (status === 'neutral') {
+            return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
         } else {
             return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
         }
@@ -799,9 +809,10 @@ document.addEventListener('DOMContentLoaded', () => {
             let color = 'var(--text-main)';
             let percText = '';
             if (subj) {
-                const perc = (subj.attended / subj.total) * 100;
+                const hasClasses = subj.total > 0;
+                const perc = hasClasses ? (subj.attended / subj.total) * 100 : null;
                 const target = parseFloat(document.getElementById('target-attendance').value) || 75;
-                color = getPercentageColor(perc, target);
+                color = hasClasses ? getPercentageColor(perc, target) : 'var(--text-muted)';
                 
                 const newPerc = (subj.attended / (subj.total + 1)) * 100;
                 const newColor = getPercentageColor(newPerc, target);
@@ -815,7 +826,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 
                 percText = `<div style="display:flex; flex-direction:column; align-items:flex-end; gap: 2px;">
-                    <span style="color:${color}; font-weight:700;">${perc.toFixed(1)}%</span>
+                    <span style="color:${color}; font-weight:700;">${hasClasses ? `${perc.toFixed(1)}%` : 'No classes yet'}</span>
                     <span style="font-size: 0.75rem; color: var(--text-muted);">If ${countToday > 1 ? '1 ' : ''}skipped: <span style="color:${newColor}; font-weight:600;">${newPerc.toFixed(1)}%</span></span>
                     ${extraSkipHtml}
                 </div>`;
@@ -1268,10 +1279,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 newTotalAttended += newAttended;
                 newTotalClasses += newTotal;
 
+                const oldLabel = s.total > 0 ? `${((s.attended / s.total) * 100).toFixed(1)}%` : 'No classes yet';
                 html += `<div class="period-item" style="padding: 10px;">
                     <div style="display:flex; flex-direction:column; gap: 2px;">
                         <span style="font-weight: 600; font-size: 0.9rem;">${s.name} <span style="color:var(--danger); font-size:0.8rem;">(-${missedCount} classes)</span></span>
-                        <span style="color:var(--text-muted); font-size: 0.8rem;">Drops from ${((s.attended/s.total)*100).toFixed(1)}% → <span style="color:${color}; font-weight:700;">${newPerc.toFixed(1)}%</span></span>
+                        <span style="color:var(--text-muted); font-size: 0.8rem;">Drops from ${oldLabel} → <span style="color:${color}; font-weight:700;">${newPerc.toFixed(1)}%</span></span>
                     </div>
                 </div>`;
             } else {
@@ -1280,7 +1292,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
         
-        const newOverall = (newTotalAttended / newTotalClasses) * 100;
+        const newOverall = newTotalClasses > 0 ? (newTotalAttended / newTotalClasses) * 100 : 0;
         const target = parseFloat(document.getElementById('target-attendance').value) || 75;
         const overallColor = getPercentageColor(newOverall, target);
 

@@ -1338,6 +1338,12 @@ button {
     border: 1px solid rgba(245, 158, 11, 0.15);
 }
 
+.status-neutral {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+}
+
 /* =========================
    TIMETABLE
    ========================= */

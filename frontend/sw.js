@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bunkable-v28'; // Resize timetable photos before AI upload and show loading state on empty-state button
+const CACHE_NAME = 'bunkable-v29'; // Include subjects with 0 conducted classes and prevent NaN% display
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
