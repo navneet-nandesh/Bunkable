@@ -438,11 +438,17 @@ app.post('/api/timetables/extract', async (req, res) => {
     const { imageBase64, subjects } = req.body;
     if (!imageBase64 || !subjects) return res.status(400).json({ error: 'Missing image or subjects' });
 
-    const GEMINI_KEY = process.env.GEMINI_API_KEY;
+    const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
     if (!GEMINI_KEY) {
         return res.status(500).json({ error: 'Gemini API key is not configured on the server (set GEMINI_API_KEY env var).' });
     }
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_KEY}`;
+
+    const models = [...new Set([
+        process.env.GEMINI_MODEL,
+        'gemini-3.8-flash',
+        'gemini-3.6-flash',
+        'gemini-3.5-flash-lite'
+    ].filter(Boolean))];
     
     const prompt = `You are an AI that extracts college timetables from images.
 Here is the strict list of valid subject names for this student's semester:
@@ -461,29 +467,41 @@ Return ONLY raw JSON matching this exact structure:
 }
 Do NOT include markdown formatting like \`\`\`json. Return only the raw JSON object.`;
 
-    try {
-        const mimeMatch = imageBase64.match(/^data:(image\/\w+);base64,/);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-        const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+    const mimeMatch = imageBase64.match(/^data:(image\/[\w.+-]+);base64,/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const base64Data = imageBase64.replace(/^data:image\/[\w.+-]+;base64,/, '');
 
-        const response = await axios.post(url, {
-            contents: [{
-                parts: [
-                    { text: prompt },
-                    { inlineData: { mimeType: mimeType, data: base64Data } }
-                ]
-            }],
-            generationConfig: { temperature: 0.1 }
-        });
-        
-        let text = response.data.candidates[0].content.parts[0].text;
-        text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-        const extracted = JSON.parse(text);
-        res.json({ success: true, timetable: extracted });
-    } catch (e) {
-        console.error('Gemini error:', e?.response?.data || e.message);
-        res.status(500).json({ error: 'AI extraction failed', details: e?.response?.data || e.message });
+    const payload = {
+        contents: [{
+            parts: [
+                { text: prompt },
+                { inlineData: { mimeType: mimeType, data: base64Data } }
+            ]
+        }],
+        generationConfig: { temperature: 0.1 }
+    };
+
+    let lastError = null;
+    for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`;
+        try {
+            const response = await axios.post(url, payload, { timeout: 30000 });
+            let text = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+            const extracted = JSON.parse(text);
+            return res.json({ success: true, timetable: extracted, model });
+        } catch (e) {
+            lastError = e;
+            const status = e?.response?.status;
+            console.error(`Gemini error (${model}, status ${status}):`, e?.response?.data || e.message);
+            // Fall back to the next model only on temporary overload, rate limit, or unavailable model
+            if (![404, 429, 500, 503].includes(status)) {
+                break;
+            }
+        }
     }
+
+    res.status(500).json({ error: 'AI extraction failed', details: lastError?.response?.data || lastError?.message });
 });
 
 app.get('/api/timetables/:id', async (req, res) => {
